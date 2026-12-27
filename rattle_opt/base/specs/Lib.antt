@@ -1,0 +1,118 @@
+-- SPDX-License-Identifier: MIT
+-- Base specifications for ultraviolet Mat4/DMat4 adjugate and inverse (18-cofactor formulation).
+-- Re-exports lane helpers from `Rattle.dsp_core.specs` with zero duplication.
+
+pub from Rattle.dsp_core.specs use clane_f32, clane_f64, lane_f32, lane_f64, zero32, zero64
+from Prim.Native.Nat use ℕ
+from RattleIeee.Arithmetic use add, div, mul, sub
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use Float, Format, binary32, binary64
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌
+
+-- IEEE-754 1.0 constants (0x3F80_0000 in binary32, 0x3FF0_0000_0000_0000 in binary64).
+abbrev pub one32 : Float
+one32 = of_bits binary32 1065353216
+
+abbrev pub one64 : Float
+one64 = of_bits binary64 4607182418800017408
+
+-- ============================================================================
+-- Exact rational (ℚ) specifications for column-major 4x4 matrices
+-- Entry m{c}{r} is column c, row r (matching ultraviolet Mat4::cols[c][r]).
+-- ============================================================================
+
+abbrev pub det2_q : ℚ → ℚ → ℚ → ℚ → ℚ
+det2_q a b c d = a *ℚ d -ℚ b *ℚ c
+
+-- Upstream ultraviolet Mat4::determinant formula (src/mat.rs:1354-1371) over ℚ.
+abbrev pub det_uv_q :
+    ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+det_uv_q m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 m30 m31 m32 m33 =
+    let a2323 = m22 *ℚ m33 -ℚ m23 *ℚ m32 in
+    let a1323 = m21 *ℚ m33 -ℚ m23 *ℚ m31 in
+    let a1223 = m21 *ℚ m32 -ℚ m22 *ℚ m31 in
+    let a0323 = m20 *ℚ m33 -ℚ m23 *ℚ m30 in
+    let a0223 = m20 *ℚ m32 -ℚ m22 *ℚ m30 in
+    let a0123 = m20 *ℚ m31 -ℚ m21 *ℚ m30 in
+    m00 *ℚ (m11 *ℚ a2323 -ℚ m12 *ℚ a1323 +ℚ m13 *ℚ a1223)
+    -ℚ m01 *ℚ (m10 *ℚ a2323 -ℚ m12 *ℚ a0323 +ℚ m13 *ℚ a0223)
+    +ℚ m02 *ℚ (m10 *ℚ a1323 -ℚ m11 *ℚ a0323 +ℚ m13 *ℚ a0123)
+    -ℚ m03 *ℚ (m10 *ℚ a1223 -ℚ m11 *ℚ a0223 +ℚ m12 *ℚ a0123)
+
+-- Upstream ultraviolet Mat4::adjugate 18-cofactor entries (src/mat.rs:1385-1443) over ℚ.
+-- Entry (col c, row r) is adj_cof{c}{r}_q.
+abbrev pub neg_q : ℚ → ℚ
+neg_q x = 𝟘 -ℚ x
+
+abbrev pub adj_cof00_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof00_q _ _ _ _ _ m11 m12 m13 _ m21 m22 m23 _ m31 m32 m33 =
+    m11 *ℚ det2_q m22 m23 m32 m33 -ℚ m12 *ℚ det2_q m21 m23 m31 m33 +ℚ m13 *ℚ det2_q m21 m22 m31 m32
+
+abbrev pub adj_cof01_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof01_q _ m01 m02 m03 _ _ _ _ _ m21 m22 m23 _ m31 m32 m33 =
+    neg_q (m01 *ℚ det2_q m22 m23 m32 m33 -ℚ m02 *ℚ det2_q m21 m23 m31 m33 +ℚ m03 *ℚ det2_q m21 m22 m31 m32)
+
+abbrev pub adj_cof02_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof02_q _ m01 m02 m03 _ m11 m12 m13 _ _ _ _ _ m31 m32 m33 =
+    m01 *ℚ det2_q m12 m13 m32 m33 -ℚ m02 *ℚ det2_q m11 m13 m31 m33 +ℚ m03 *ℚ det2_q m11 m12 m31 m32
+
+abbrev pub adj_cof03_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof03_q _ m01 m02 m03 _ m11 m12 m13 _ m21 m22 m23 _ _ _ _ =
+    neg_q (m01 *ℚ det2_q m12 m13 m22 m23 -ℚ m02 *ℚ det2_q m11 m13 m21 m23 +ℚ m03 *ℚ det2_q m11 m12 m21 m22)
+
+abbrev pub adj_cof10_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof10_q _ _ _ _ m10 _ m12 m13 m20 _ m22 m23 m30 _ m32 m33 =
+    neg_q (m10 *ℚ det2_q m22 m23 m32 m33 -ℚ m12 *ℚ det2_q m20 m23 m30 m33 +ℚ m13 *ℚ det2_q m20 m22 m30 m32)
+
+abbrev pub adj_cof11_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof11_q m00 _ m02 m03 _ _ _ _ m20 _ m22 m23 m30 _ m32 m33 =
+    m00 *ℚ det2_q m22 m23 m32 m33 -ℚ m02 *ℚ det2_q m20 m23 m30 m33 +ℚ m03 *ℚ det2_q m20 m22 m30 m32
+
+abbrev pub adj_cof12_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof12_q m00 _ m02 m03 m10 _ m12 m13 _ _ _ _ m30 _ m32 m33 =
+    neg_q (m00 *ℚ det2_q m12 m13 m32 m33 -ℚ m02 *ℚ det2_q m10 m13 m30 m33 +ℚ m03 *ℚ det2_q m10 m12 m30 m32)
+
+abbrev pub adj_cof13_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof13_q m00 _ m02 m03 m10 _ m12 m13 m20 _ m22 m23 _ _ _ _ =
+    m00 *ℚ det2_q m12 m13 m22 m23 -ℚ m02 *ℚ det2_q m10 m13 m20 m23 +ℚ m03 *ℚ det2_q m10 m12 m20 m22
+
+abbrev pub adj_cof20_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof20_q _ _ _ _ m10 m11 _ m13 m20 m21 _ m23 m30 m31 _ m33 =
+    m10 *ℚ det2_q m21 m23 m31 m33 -ℚ m11 *ℚ det2_q m20 m23 m30 m33 +ℚ m13 *ℚ det2_q m20 m21 m30 m31
+
+abbrev pub adj_cof21_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof21_q m00 m01 _ m03 _ _ _ _ m20 m21 _ m23 m30 m31 _ m33 =
+    neg_q (m00 *ℚ det2_q m21 m23 m31 m33 -ℚ m01 *ℚ det2_q m20 m23 m30 m33 +ℚ m03 *ℚ det2_q m20 m21 m30 m31)
+
+abbrev pub adj_cof22_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof22_q m00 m01 _ m03 m10 m11 _ m13 _ _ _ _ m30 m31 _ m33 =
+    m00 *ℚ det2_q m11 m13 m31 m33 -ℚ m01 *ℚ det2_q m10 m13 m30 m33 +ℚ m03 *ℚ det2_q m10 m11 m30 m31
+
+abbrev pub adj_cof23_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof23_q m00 m01 _ m03 m10 m11 _ m13 m20 m21 _ m23 _ _ _ _ =
+    neg_q (m00 *ℚ det2_q m11 m13 m21 m23 -ℚ m01 *ℚ det2_q m10 m13 m20 m23 +ℚ m03 *ℚ det2_q m10 m11 m20 m21)
+
+abbrev pub adj_cof30_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof30_q _ _ _ _ m10 m11 m12 _ m20 m21 m22 _ m30 m31 m32 _ =
+    neg_q (m10 *ℚ det2_q m21 m22 m31 m32 -ℚ m11 *ℚ det2_q m20 m22 m30 m32 +ℚ m12 *ℚ det2_q m20 m21 m30 m31)
+
+abbrev pub adj_cof31_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof31_q m00 m01 m02 _ _ _ _ _ m20 m21 m22 _ m30 m31 m32 _ =
+    m00 *ℚ det2_q m21 m22 m31 m32 -ℚ m01 *ℚ det2_q m20 m22 m30 m32 +ℚ m02 *ℚ det2_q m20 m21 m30 m31
+
+abbrev pub adj_cof32_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof32_q m00 m01 m02 _ m10 m11 m12 _ _ _ _ _ m30 m31 m32 _ =
+    neg_q (m00 *ℚ det2_q m11 m12 m31 m32 -ℚ m01 *ℚ det2_q m10 m12 m30 m32 +ℚ m02 *ℚ det2_q m10 m11 m30 m31)
+
+abbrev pub adj_cof33_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+adj_cof33_q m00 m01 m02 _ m10 m11 m12 _ m20 m21 m22 _ _ _ _ _ =
+    m00 *ℚ det2_q m11 m12 m21 m22 -ℚ m01 *ℚ det2_q m10 m12 m20 m22 +ℚ m02 *ℚ det2_q m10 m11 m20 m21
+
+-- Exact IEEE-754 helper for 2x2 sub-determinant (a*d - b*c) with two mul roundings and one sub rounding.
+abbrev pub det2_f : Format → Float → Float → Float → Float → Float
+det2_f fmt a b c d = sub fmt (mul fmt a d) (mul fmt b c)
+
+-- Exact IEEE-754 4-term row0 dot product: ((m00*a00 + m01*a10) + m02*a20) + m03*a30.
+abbrev pub dot4_f : Format → Float → Float → Float → Float → Float → Float → Float → Float → Float
+dot4_f fmt a0 a1 a2 a3 b0 b1 b2 b3 =
+    add fmt (add fmt (add fmt (mul fmt a0 b0) (mul fmt a1 b1)) (mul fmt a2 b2)) (mul fmt a3 b3)

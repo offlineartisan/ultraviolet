@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Baseline Rattle kernels mirroring `ultraviolet`'s original 18-cofactor
+//! `Mat4::adjugate` and `Mat4::inversed` (`src/mat.rs:1385-1464`).
+//! Reuses `@rattle_dsp_proofs//dsp_core` primitives with 0 axioms and 0 `unsafe`.
+
+use core::simd::prelude::*;
+use dsp_core::{
+    add32, add64, div32, div64, load_f32x8, load_f64x4, mul32, mul64, neg32, neg64, store_f32x8,
+    store_f64x4, sub32, sub64,
+};
+
+ghost { from RattleIeee.Arithmetic use add, div, mul, sub };
+ghost { from RattleIeee.Float use binary32, binary64, canonicalize, neg };
+
+#[inline(always)]
+fn det2_f32(a: f32, b: f32, c: f32, d: f32) -> f32
+    ensures { canonicalize result ≡ specs.det2_f binary32 a b c d }
+{
+    sub32(mul32(a, d), mul32(b, c))
+}
+
+#[inline(always)]
+fn det2_f64(a: f64, b: f64, c: f64, d: f64) -> f64
+    ensures { canonicalize result ≡ specs.det2_f binary64 a b c d }
+{
+    sub64(mul64(a, d), mul64(b, c))
+}
+
+#[inline(always)]
+fn cof3_f32(a0: f32, a1: f32, a2: f32, f0: f32, f1: f32, f2: f32) -> f32
+    ensures {
+        canonicalize result
+            ≡ add binary32 (sub binary32 (mul binary32 a0 f0) (mul binary32 a1 f1))
+                  (mul binary32 a2 f2)
+    }
+{
+    add32(sub32(mul32(a0, f0), mul32(a1, f1)), mul32(a2, f2))
+}
+
+#[inline(always)]
+fn cof3_f64(a0: f64, a1: f64, a2: f64, f0: f64, f1: f64, f2: f64) -> f64
+    ensures {
+        canonicalize result
+            ≡ add binary64 (sub binary64 (mul binary64 a0 f0) (mul binary64 a1 f1))
+                  (mul binary64 a2 f2)
+    }
+{
+    add64(sub64(mul64(a0, f0), mul64(a1, f1)), mul64(a2, f2))
+}
+
+/// Baseline 18-cofactor `Mat4::adjugate` on a column-major 16-element `f32` matrix.
+pub fn mat4_adjugate_base_f32(m: &[f32], out: &mut [f32])
+    requires { length m.now ≡ 16 }
+    requires { length out.old ≡ 16 }
+    ensures { length out.new ≡ 16 }
+{
+    let m00 = m[0]; let m01 = m[1]; let m02 = m[2]; let m03 = m[3];
+    let m10 = m[4]; let m11 = m[5]; let m12 = m[6]; let m13 = m[7];
+    let m20 = m[8]; let m21 = m[9]; let m22 = m[10]; let m23 = m[11];
+    let m30 = m[12]; let m31 = m[13]; let m32 = m[14]; let m33 = m[15];
+
+    let coef00 = det2_f32(m22, m23, m32, m33);
+    let coef02 = det2_f32(m12, m13, m32, m33);
+    let coef03 = det2_f32(m12, m13, m22, m23);
+
+    let coef04 = det2_f32(m21, m23, m31, m33);
+    let coef06 = det2_f32(m11, m13, m31, m33);
+    let coef07 = det2_f32(m11, m13, m21, m23);
+
+    let coef08 = det2_f32(m21, m22, m31, m32);
+    let coef10 = det2_f32(m11, m12, m31, m32);
+    let coef11 = det2_f32(m11, m12, m21, m22);
+
+    let coef12 = det2_f32(m20, m23, m30, m33);
+    let coef14 = det2_f32(m10, m13, m30, m33);
+    let coef15 = det2_f32(m10, m13, m20, m23);
+
+    let coef16 = det2_f32(m20, m22, m30, m32);
+    let coef18 = det2_f32(m10, m12, m30, m32);
+    let coef19 = det2_f32(m10, m12, m20, m22);
+
+    let coef20 = det2_f32(m20, m21, m30, m31);
+    let coef22 = det2_f32(m10, m11, m30, m31);
+    let coef23 = det2_f32(m10, m11, m20, m21);
+
+    out[0] = cof3_f32(m11, m12, m13, coef00, coef04, coef08);
+    out[1] = neg32(cof3_f32(m01, m02, m03, coef00, coef04, coef08));
+    out[2] = cof3_f32(m01, m02, m03, coef02, coef06, coef10);
+    out[3] = neg32(cof3_f32(m01, m02, m03, coef03, coef07, coef11));
+
+    out[4] = neg32(cof3_f32(m10, m12, m13, coef00, coef12, coef16));
+    out[5] = cof3_f32(m00, m02, m03, coef00, coef12, coef16);
+    out[6] = neg32(cof3_f32(m00, m02, m03, coef02, coef14, coef18));
+    out[7] = cof3_f32(m00, m02, m03, coef03, coef15, coef19);
+
+    out[8] = cof3_f32(m10, m11, m13, coef04, coef12, coef20);
+    out[9] = neg32(cof3_f32(m00, m01, m03, coef04, coef12, coef20));
+    out[10] = cof3_f32(m00, m01, m03, coef06, coef14, coef22);
+    out[11] = neg32(cof3_f32(m00, m01, m03, coef07, coef15, coef23));
+
+    out[12] = neg32(cof3_f32(m10, m11, m12, coef08, coef16, coef20));
+    out[13] = cof3_f32(m00, m01, m02, coef08, coef16, coef20);
+    out[14] = neg32(cof3_f32(m00, m01, m02, coef10, coef18, coef22));
+    out[15] = cof3_f32(m00, m01, m02, coef11, coef19, coef23);
+}
+
+/// Baseline 18-cofactor `Mat4::inversed` on a column-major 16-element `f32` matrix.
+pub fn mat4_inversed_base_f32(m: &[f32], out: &mut [f32])
+    requires { length m.now ≡ 16 }
+    requires { length out.old ≡ 16 }
+    ensures { length out.new ≡ 16 }
+{
+    mat4_adjugate_base_f32(m, out);
+    let dot = add32(
+        add32(add32(mul32(m[0], out[0]), mul32(m[1], out[4])), mul32(m[2], out[8])),
+        mul32(m[3], out[12]),
+    );
+    let rcp = div32(1.0, dot);
+    out[0] = mul32(out[0], rcp); out[1] = mul32(out[1], rcp);
+    out[2] = mul32(out[2], rcp); out[3] = mul32(out[3], rcp);
+    out[4] = mul32(out[4], rcp); out[5] = mul32(out[5], rcp);
+    out[6] = mul32(out[6], rcp); out[7] = mul32(out[7], rcp);
+    out[8] = mul32(out[8], rcp); out[9] = mul32(out[9], rcp);
+    out[10] = mul32(out[10], rcp); out[11] = mul32(out[11], rcp);
+    out[12] = mul32(out[12], rcp); out[13] = mul32(out[13], rcp);
+    out[14] = mul32(out[14], rcp); out[15] = mul32(out[15], rcp);
+}
+
+/// Baseline 18-cofactor `DMat4::adjugate` on a column-major 16-element `f64` matrix.
+pub fn dmat4_adjugate_base_f64(m: &[f64], out: &mut [f64])
+    requires { length m.now ≡ 16 }
+    requires { length out.old ≡ 16 }
+    ensures { length out.new ≡ 16 }
+{
+    let m00 = m[0]; let m01 = m[1]; let m02 = m[2]; let m03 = m[3];
+    let m10 = m[4]; let m11 = m[5]; let m12 = m[6]; let m13 = m[7];
+    let m20 = m[8]; let m21 = m[9]; let m22 = m[10]; let m23 = m[11];
+    let m30 = m[12]; let m31 = m[13]; let m32 = m[14]; let m33 = m[15];
+
+    let coef00 = det2_f64(m22, m23, m32, m33);
+    let coef02 = det2_f64(m12, m13, m32, m33);
+    let coef03 = det2_f64(m12, m13, m22, m23);
+
+    let coef04 = det2_f64(m21, m23, m31, m33);
+    let coef06 = det2_f64(m11, m13, m31, m33);
+    let coef07 = det2_f64(m11, m13, m21, m23);
+
+    let coef08 = det2_f64(m21, m22, m31, m32);
+    let coef10 = det2_f64(m11, m12, m31, m32);
+    let coef11 = det2_f64(m11, m12, m21, m22);
+
+    let coef12 = det2_f64(m20, m23, m30, m33);
+    let coef14 = det2_f64(m10, m13, m30, m33);
+    let coef15 = det2_f64(m10, m13, m20, m23);
+
+    let coef16 = det2_f64(m20, m22, m30, m32);
+    let coef18 = det2_f64(m10, m12, m30, m32);
+    let coef19 = det2_f64(m10, m12, m20, m22);
+
+    let coef20 = det2_f64(m20, m21, m30, m31);
+    let coef22 = det2_f64(m10, m11, m30, m31);
+    let coef23 = det2_f64(m10, m11, m20, m21);
+
+    out[0] = cof3_f64(m11, m12, m13, coef00, coef04, coef08);
+    out[1] = neg64(cof3_f64(m01, m02, m03, coef00, coef04, coef08));
+    out[2] = cof3_f64(m01, m02, m03, coef02, coef06, coef10);
+    out[3] = neg64(cof3_f64(m01, m02, m03, coef03, coef07, coef11));
+
+    out[4] = neg64(cof3_f64(m10, m12, m13, coef00, coef12, coef16));
+    out[5] = cof3_f64(m00, m02, m03, coef00, coef12, coef16);
+    out[6] = neg64(cof3_f64(m00, m02, m03, coef02, coef14, coef18));
+    out[7] = cof3_f64(m00, m02, m03, coef03, coef15, coef19);
+
+    out[8] = cof3_f64(m10, m11, m13, coef04, coef12, coef20);
+    out[9] = neg64(cof3_f64(m00, m01, m03, coef04, coef12, coef20));
+    out[10] = cof3_f64(m00, m01, m03, coef06, coef14, coef22);
+    out[11] = neg64(cof3_f64(m00, m01, m03, coef07, coef15, coef23));
+
+    out[12] = neg64(cof3_f64(m10, m11, m12, coef08, coef16, coef20));
+    out[13] = cof3_f64(m00, m01, m02, coef08, coef16, coef20);
+    out[14] = neg64(cof3_f64(m00, m01, m02, coef10, coef18, coef22));
+    out[15] = cof3_f64(m00, m01, m02, coef11, coef19, coef23);
+}
+
+/// Baseline 18-cofactor `DMat4::inversed` on a column-major 16-element `f64` matrix.
+pub fn dmat4_inversed_base_f64(m: &[f64], out: &mut [f64])
+    requires { length m.now ≡ 16 }
+    requires { length out.old ≡ 16 }
+    ensures { length out.new ≡ 16 }
+{
+    dmat4_adjugate_base_f64(m, out);
+    let dot = add64(
+        add64(add64(mul64(m[0], out[0]), mul64(m[1], out[4])), mul64(m[2], out[8])),
+        mul64(m[3], out[12]),
+    );
+    let rcp = div64(1.0, dot);
+    out[0] = mul64(out[0], rcp); out[1] = mul64(out[1], rcp);
+    out[2] = mul64(out[2], rcp); out[3] = mul64(out[3], rcp);
+    out[4] = mul64(out[4], rcp); out[5] = mul64(out[5], rcp);
+    out[6] = mul64(out[6], rcp); out[7] = mul64(out[7], rcp);
+    out[8] = mul64(out[8], rcp); out[9] = mul64(out[9], rcp);
+    out[10] = mul64(out[10], rcp); out[11] = mul64(out[11], rcp);
+    out[12] = mul64(out[12], rcp); out[13] = mul64(out[13], rcp);
+    out[14] = mul64(out[14], rcp); out[15] = mul64(out[15], rcp);
+}
+
+/// Baseline 18-cofactor `Mat4x8::adjugate` on SoA 16x8 = 128 `f32` lanes.
+pub fn mat4x8_adjugate_base_f32(m: &[f32], out: &mut [f32])
+    requires { length m.now ≡ 128 }
+    requires { length out.old ≡ 128 }
+    ensures { length out.new ≡ 128 }
+{
+    let m00 = load_f32x8(m, 0);   let m01 = load_f32x8(m, 8);
+    let m02 = load_f32x8(m, 16);  let m03 = load_f32x8(m, 24);
+    let m10 = load_f32x8(m, 32);  let m11 = load_f32x8(m, 40);
+    let m12 = load_f32x8(m, 48);  let m13 = load_f32x8(m, 56);
+    let m20 = load_f32x8(m, 64);  let m21 = load_f32x8(m, 72);
+    let m22 = load_f32x8(m, 80);  let m23 = load_f32x8(m, 88);
+    let m30 = load_f32x8(m, 96);  let m31 = load_f32x8(m, 104);
+    let m32 = load_f32x8(m, 112); let m33 = load_f32x8(m, 120);
+
+    let coef00 = m22 * m33 - m32 * m23;
+    let coef02 = m12 * m33 - m32 * m13;
+    let coef03 = m12 * m23 - m22 * m13;
+    let coef04 = m21 * m33 - m31 * m23;
+    let coef06 = m11 * m33 - m31 * m13;
+    let coef07 = m11 * m23 - m21 * m13;
+    let coef08 = m21 * m32 - m31 * m22;
+    let coef10 = m11 * m32 - m31 * m12;
+    let coef11 = m11 * m22 - m21 * m12;
+    let coef12 = m20 * m33 - m30 * m23;
+    let coef14 = m10 * m33 - m30 * m13;
+    let coef15 = m10 * m23 - m20 * m13;
+    let coef16 = m20 * m32 - m30 * m22;
+    let coef18 = m10 * m32 - m30 * m12;
+    let coef19 = m10 * m22 - m20 * m12;
+    let coef20 = m20 * m31 - m30 * m21;
+    let coef22 = m10 * m31 - m30 * m11;
+    let coef23 = m10 * m21 - m20 * m11;
+
+    store_f32x8(out, 0,   m11 * coef00 - m12 * coef04 + m13 * coef08);
+    store_f32x8(out, 8,  -(m01 * coef00 - m02 * coef04 + m03 * coef08));
+    store_f32x8(out, 16,  m01 * coef02 - m02 * coef06 + m03 * coef10);
+    store_f32x8(out, 24, -(m01 * coef03 - m02 * coef07 + m03 * coef11));
+
+    store_f32x8(out, 32, -(m10 * coef00 - m12 * coef12 + m13 * coef16));
+    store_f32x8(out, 40,  m00 * coef00 - m02 * coef12 + m03 * coef16);
+    store_f32x8(out, 48, -(m00 * coef02 - m02 * coef14 + m03 * coef18));
+    store_f32x8(out, 56,  m00 * coef03 - m02 * coef15 + m03 * coef19);
+
+    store_f32x8(out, 64,  m10 * coef04 - m11 * coef12 + m13 * coef20);
+    store_f32x8(out, 72, -(m00 * coef04 - m01 * coef12 + m03 * coef20));
+    store_f32x8(out, 80,  m00 * coef06 - m01 * coef14 + m03 * coef22);
+    store_f32x8(out, 88, -(m00 * coef07 - m01 * coef15 + m03 * coef23));
+
+    store_f32x8(out, 96,  -(m10 * coef08 - m11 * coef16 + m12 * coef20));
+    store_f32x8(out, 104,  m00 * coef08 - m01 * coef16 + m02 * coef20);
+    store_f32x8(out, 112, -(m00 * coef10 - m01 * coef18 + m02 * coef22));
+    store_f32x8(out, 120,  m00 * coef11 - m01 * coef19 + m02 * coef23);
+}
+
+/// Baseline 18-cofactor `DMat4x4::adjugate` on SoA 16x4 = 64 `f64` lanes.
+pub fn dmat4x4_adjugate_base_f64(m: &[f64], out: &mut [f64])
+    requires { length m.now ≡ 64 }
+    requires { length out.old ≡ 64 }
+    ensures { length out.new ≡ 64 }
+{
+    let m00 = load_f64x4(m, 0);  let m01 = load_f64x4(m, 4);
+    let m02 = load_f64x4(m, 8);  let m03 = load_f64x4(m, 12);
+    let m10 = load_f64x4(m, 16); let m11 = load_f64x4(m, 20);
+    let m12 = load_f64x4(m, 24); let m13 = load_f64x4(m, 28);
+    let m20 = load_f64x4(m, 32); let m21 = load_f64x4(m, 36);
+    let m22 = load_f64x4(m, 40); let m23 = load_f64x4(m, 44);
+    let m30 = load_f64x4(m, 48); let m31 = load_f64x4(m, 52);
+    let m32 = load_f64x4(m, 56); let m33 = load_f64x4(m, 60);
+
+    let coef00 = m22 * m33 - m32 * m23;
+    let coef02 = m12 * m33 - m32 * m13;
+    let coef03 = m12 * m23 - m22 * m13;
+    let coef04 = m21 * m33 - m31 * m23;
+    let coef06 = m11 * m33 - m31 * m13;
+    let coef07 = m11 * m23 - m21 * m13;
+    let coef08 = m21 * m32 - m31 * m22;
+    let coef10 = m11 * m32 - m31 * m12;
+    let coef11 = m11 * m22 - m21 * m12;
+    let coef12 = m20 * m33 - m30 * m23;
+    let coef14 = m10 * m33 - m30 * m13;
+    let coef15 = m10 * m23 - m20 * m13;
+    let coef16 = m20 * m32 - m30 * m22;
+    let coef18 = m10 * m32 - m30 * m12;
+    let coef19 = m10 * m22 - m20 * m12;
+    let coef20 = m20 * m31 - m30 * m21;
+    let coef22 = m10 * m31 - m30 * m11;
+    let coef23 = m10 * m21 - m20 * m11;
+
+    store_f64x4(out, 0,   m11 * coef00 - m12 * coef04 + m13 * coef08);
+    store_f64x4(out, 4,  -(m01 * coef00 - m02 * coef04 + m03 * coef08));
+    store_f64x4(out, 8,   m01 * coef02 - m02 * coef06 + m03 * coef10);
+    store_f64x4(out, 12, -(m01 * coef03 - m02 * coef07 + m03 * coef11));
+
+    store_f64x4(out, 16, -(m10 * coef00 - m12 * coef12 + m13 * coef16));
+    store_f64x4(out, 20,  m00 * coef00 - m02 * coef12 + m03 * coef16);
+    store_f64x4(out, 24, -(m00 * coef02 - m02 * coef14 + m03 * coef18));
+    store_f64x4(out, 28,  m00 * coef03 - m02 * coef15 + m03 * coef19);
+
+    store_f64x4(out, 32,  m10 * coef04 - m11 * coef12 + m13 * coef20);
+    store_f64x4(out, 36, -(m00 * coef04 - m01 * coef12 + m03 * coef20));
+    store_f64x4(out, 40,  m00 * coef06 - m01 * coef14 + m03 * coef22);
+    store_f64x4(out, 44, -(m00 * coef07 - m01 * coef15 + m03 * coef23));
+
+    store_f64x4(out, 48, -(m10 * coef08 - m11 * coef16 + m12 * coef20));
+    store_f64x4(out, 52,  m00 * coef08 - m01 * coef16 + m02 * coef20);
+    store_f64x4(out, 56, -(m00 * coef10 - m01 * coef18 + m02 * coef22));
+    store_f64x4(out, 60,  m00 * coef11 - m01 * coef19 + m02 * coef23);
+}
+
+#[test]
+fn test_base_diag_f32()
+    panics_only_if { ⊤ }
+{
+    let m: [f32; 16] = [
+        2.0, 0.0, 0.0, 0.0,
+        0.0, 4.0, 0.0, 0.0,
+        0.0, 0.0, 8.0, 0.0,
+        0.0, 0.0, 0.0, 16.0,
+    ];
+    let mut adj: [f32; 16] = [0.0; 16];
+    let mut inv: [f32; 16] = [0.0; 16];
+    mat4_adjugate_base_f32(&m, &mut adj);
+    mat4_inversed_base_f32(&m, &mut inv);
+    assert!(adj[0] == 512.0);
+    assert!(adj[5] == 256.0);
+    assert!(adj[10] == 128.0);
+    assert!(adj[15] == 64.0);
+    assert!(inv[0] == 0.5);
+    assert!(inv[5] == 0.25);
+    assert!(inv[10] == 0.125);
+    assert!(inv[15] == 0.0625);
+}

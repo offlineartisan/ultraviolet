@@ -1,0 +1,6 @@
+bazel-*
+build/
+.bazelrc.local
+MODULE.bazel.lock
+harness/target/
+harness/Cargo.lock

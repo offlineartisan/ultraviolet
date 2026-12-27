@@ -1,0 +1,10 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Mat4LaplaceAlgebra
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from native.List use elements
+
+pub ruleset default_tactic = (auto, with_elements, canon, elements)

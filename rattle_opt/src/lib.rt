@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exposing proved `ultraviolet_base` and `ultraviolet_opt` kernels
+//! in `libultraviolet_rattle.so` for direct Rust FFI parity & benchmark harnesses.
+
+use ultraviolet_base::{
+    dmat4_adjugate_base_f64, dmat4_inversed_base_f64, dmat4x4_adjugate_base_f64,
+    mat4_adjugate_base_f32, mat4_inversed_base_f32, mat4x8_adjugate_base_f32,
+};
+use ultraviolet_opt::{
+    dmat4_adjugate_opt_f64, dmat4_inversed_opt_f64, dmat4x4_inversed_opt_f64,
+    mat4_adjugate_opt_f32, mat4_inversed_opt_f32, mat4x8_inversed_opt_f32,
+};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_mat4_adjugate_base_f32(m: &[f32; 16], out: &mut [f32; 16]) {
+    mat4_adjugate_base_f32(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_mat4_inversed_base_f32(m: &[f32; 16], out: &mut [f32; 16]) {
+    mat4_inversed_base_f32(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_mat4_adjugate_opt_f32(m: &[f32; 16], out: &mut [f32; 16]) {
+    mat4_adjugate_opt_f32(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_mat4_inversed_opt_f32(m: &[f32; 16], out: &mut [f32; 16]) {
+    mat4_inversed_opt_f32(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_dmat4_adjugate_base_f64(m: &[f64; 16], out: &mut [f64; 16]) {
+    dmat4_adjugate_base_f64(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_dmat4_inversed_base_f64(m: &[f64; 16], out: &mut [f64; 16]) {
+    dmat4_inversed_base_f64(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_dmat4_adjugate_opt_f64(m: &[f64; 16], out: &mut [f64; 16]) {
+    dmat4_adjugate_opt_f64(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_dmat4_inversed_opt_f64(m: &[f64; 16], out: &mut [f64; 16]) {
+    dmat4_inversed_opt_f64(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_mat4x8_adjugate_base_f32(m: &[f32; 128], out: &mut [f32; 128]) {
+    mat4x8_adjugate_base_f32(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_mat4x8_inversed_opt_f32(m: &[f32; 128], out: &mut [f32; 128]) {
+    mat4x8_inversed_opt_f32(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_dmat4x4_adjugate_base_f64(m: &[f64; 64], out: &mut [f64; 64]) {
+    dmat4x4_adjugate_base_f64(m.as_slice(), out.as_mut_slice());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uv_rattle_dmat4x4_inversed_opt_f64(m: &[f64; 64], out: &mut [f64; 64]) {
+    dmat4x4_inversed_opt_f64(m.as_slice(), out.as_mut_slice());
+}
